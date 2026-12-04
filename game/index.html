@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCALPEL — Word Surgery</title>
+<style>
+  :root{
+    --ink:#0b1512; --panel:#10201a; --panel2:#0e1a15; --line:#1f3a2f;
+    --mint:#5eead4; --mint-dim:#2dd4bf; --paper:#e8f5ef; --muted:#8fb3a6;
+    --amber:#fbbf24; --red:#f87171; --green:#4ade80;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#14352a 0%,var(--ink) 55%);color:var(--paper);
+    font-family:ui-rounded,"Segoe UI",system-ui,-apple-system,sans-serif;min-height:100vh}
+  .wrap{max-width:880px;margin:0 auto;padding:20px 16px 48px}
+  header{text-align:center;margin:10px 0 4px}
+  h1{font-size:44px;letter-spacing:.35em;margin:0;color:var(--mint);text-shadow:0 0 24px rgba(94,234,212,.35)}
+  .tag{color:var(--muted);margin:4px 0 0;font-size:15px}
+  .ekg{width:min(520px,90%);height:34px;margin:8px auto 0;display:block}
+  .ekg path{fill:none;stroke:var(--mint-dim);stroke-width:2;stroke-dasharray:600;stroke-dashoffset:600;animation:ekg 2.4s linear infinite}
+  .ekg.fast path{animation-duration:.9s;stroke:var(--amber)}
+  @keyframes ekg{to{stroke-dashoffset:-600}}
+  .card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:16px;padding:18px;margin-top:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .spacer{flex:1}
+  button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#163025;color:var(--paper);border-radius:10px;padding:9px 14px;transition:.15s}
+  button:hover{border-color:var(--mint-dim);transform:translateY(-1px)}
+  button.primary{background:var(--mint-dim);color:#06251d;font-weight:700;border-color:transparent}
+  button.primary:hover{background:var(--mint)}
+  button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+  button.mode{flex:1;min-width:150px;text-align:left;padding:14px}
+  button.mode b{display:block;font-size:17px;color:var(--mint)}
+  button.mode span{color:var(--muted);font-size:13px}
+  h2{margin:0 0 8px;font-size:20px;color:var(--mint)}
+  p{line-height:1.55}
+  .muted{color:var(--muted)} .small{font-size:13px}
+  .chart{display:flex;gap:14px;flex-wrap:wrap;justify-content:space-between}
+  .stat{background:#0a1712;border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-width:96px;text-align:center}
+  .stat .k{font-size:11px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+  .stat .v{font-size:20px;font-weight:700}
+  .words{display:flex;align-items:center;gap:12px;justify-content:center;margin:14px 0 4px;flex-wrap:wrap}
+  .wlabel{font-size:11px;letter-spacing:.15em;color:var(--muted);text-transform:uppercase;text-align:center}
+  .tiles{display:flex;gap:6px;justify-content:center;align-items:center;margin:6px 0}
+  .tile{width:52px;height:60px;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:800;
+    background:#f2fbf6;color:#0b2a20;border-radius:10px;border:3px solid transparent;cursor:pointer;user-select:none;
+    box-shadow:0 4px 0 #9fd8c3;transition:.12s;text-transform:uppercase}
+  .tile:hover{transform:translateY(-2px)}
+  .tile.sel{border-color:var(--amber);box-shadow:0 4px 0 #d97706}
+  .tile.match{background:#bbf7d0}
+  .tile.pop{animation:pop .3s ease}
+  @keyframes pop{0%{transform:scale(.7) rotate(-4deg)}60%{transform:scale(1.12)}100%{transform:scale(1)}}
+  .tiles.shake{animation:shake .35s ease}
+  @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
+  .gap{width:16px;height:60px;border-radius:6px;cursor:pointer;position:relative}
+  .gap::before{content:"+";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    font-size:15px;font-weight:700;color:rgba(251,191,36,.38);transition:.12s}
+  .gap::after{content:"";position:absolute;inset:8px 4px;border-radius:4px;background:transparent;transition:.12s}
+  .gap:hover::after,.gap.sel::after{background:rgba(251,191,36,.5)}
+  .gap:hover::before,.gap.sel::before{color:#fbbf24}
+  .gap.pop{animation:pop .3s ease}
+  .target-tiles .tile{background:#123528;color:var(--mint);box-shadow:0 4px 0 #0a2018;cursor:default;width:40px;height:46px;font-size:22px}
+  .target-tiles .tile.match{background:var(--mint-dim);color:#06251d}
+  /* Target row: ghost tiles that fill in as the current word matches them */
+  #target-tiles .tile{background:transparent;border:2px dashed rgba(94,234,212,.5);color:var(--mint);box-shadow:none}
+  #target-tiles .tile.hit{background:var(--mint-dim);border-color:transparent;color:#06251d}
+  .arrow{font-size:26px;color:var(--muted)}
+  .ops{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+  .ops button b{color:var(--mint)}
+  .letters{display:flex;flex-direction:column;gap:5px;align-items:center;margin-top:12px}
+  .lrow{display:flex;gap:5px;justify-content:center}
+  .letters button{width:38px;height:42px;padding:0;font-weight:700;text-transform:uppercase}
+  .stat .v.urgent{color:var(--amber)}
+  .stat .v.critical{color:var(--red);animation:tpulse 1s ease infinite}
+  @keyframes tpulse{0%,100%{opacity:1}50%{opacity:.45}}
+  .opchips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .opchips span{background:#0a1712;border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;color:var(--muted)}
+  .opchips b{color:var(--mint)}
+  .demo{margin-top:14px;background:#0a1712;border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center}
+  .demo-tiles{display:flex;gap:5px;justify-content:center;min-height:44px;align-items:center}
+  .demo-tiles .tile{width:36px;height:42px;font-size:21px;cursor:default;box-shadow:0 3px 0 #9fd8c3}
+  .demo-tiles .tile.changed{border-color:var(--amber);box-shadow:0 3px 0 #d97706}
+  .demo-cap{color:var(--muted);font-size:13px;margin-top:7px;min-height:18px}
+  .demo-cap b{color:var(--mint)}
+  .msg{min-height:24px;text-align:center;margin-top:10px;font-weight:600}
+  .msg.bad{color:var(--red)} .msg.good{color:var(--green)} .msg.info{color:var(--amber)}
+  .log{max-height:150px;overflow:auto;background:#0a1712;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13.5px;line-height:1.7}
+  .log .detour{color:var(--amber)}
+  .chain{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;align-items:center;margin:10px 0}
+  .chain span{background:#0a1712;border:1px solid var(--line);padding:5px 9px;border-radius:8px;font-weight:700;text-transform:uppercase}
+  .chain .arr{background:none;border:none;padding:0;color:var(--muted);font-weight:400}
+  .chain .final{border-color:var(--mint-dim);color:var(--mint)}
+  .grade{font-size:64px;font-weight:900;color:var(--mint);text-align:center;line-height:1;text-shadow:0 0 26px rgba(94,234,212,.35)}
+  .grade.pop-in{animation:gradein .45s cubic-bezier(.2,1.6,.4,1)}
+  @keyframes gradein{0%{transform:scale(.3);opacity:0}100%{transform:scale(1);opacity:1}}
+  table.score{margin:8px auto;border-collapse:collapse}
+  table.score td{padding:3px 14px} table.score td:last-child{text-align:right;font-weight:700}
+  .hidden{display:none!important}
+  details{margin-top:10px} summary{cursor:pointer;color:var(--mint)}
+  kbd{background:#0a1712;border:1px solid var(--line);border-bottom-width:3px;border-radius:5px;padding:1px 6px;font-size:12px}
+  .strikes{font-size:20px;letter-spacing:4px;color:var(--mint)}
+  .strikes .lost{color:#33544a}
+  @media (max-width:560px){
+    .wrap{padding:12px 10px 32px}
+    header{margin:4px 0 0}
+    h1{font-size:27px;letter-spacing:.28em}
+    .tag{font-size:13px}
+    .ekg{height:22px;margin-top:5px}
+    .card{padding:12px;margin-top:10px}
+    .chart{gap:8px}
+    .stat{flex:1 1 27%;min-width:82px;padding:6px 8px}
+    .stat .v{font-size:16px}
+    .words{gap:8px;margin:9px 0 2px}
+    .arrow{font-size:19px}
+    .tile{width:44px;height:52px;font-size:25px}
+    .gap{height:52px}
+    .target-tiles .tile{width:32px;height:38px;font-size:18px}
+    .msg{margin-top:7px}
+    .ops{gap:6px;margin-top:9px}
+    .ops button{padding:7px 9px;font-size:14px}
+    .letters{gap:4px;margin-top:9px}
+    .lrow{gap:4px}
+    .letters button{width:31px;height:37px;font-size:14px}
+    .log{max-height:96px}
+    button.mode{min-width:130px;padding:11px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>SCALPEL</h1>
+    <p class="tag">Word surgery — morph one word into another, one letter at a time.</p>
+    <svg class="ekg" id="ekg" viewBox="0 0 520 34" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 17 H90 L105 17 L115 6 L128 28 L138 17 H210 L225 17 L235 4 L248 30 L258 17 H330 L345 17 L355 6 L368 28 L378 17 H520"/>
+    </svg>
+  </header>
+
+  <!-- ======= START SCREEN ======= -->
+  <section id="screen-start" class="card">
+    <h2>Scrub in, surgeon</h2>
+    <p>Your patient is a word. Your job: operate until it becomes the target word.
+    Each operation changes <b>exactly one letter</b>, and the patient must remain a real
+    English word after every cut. Reach the target in as few moves as you can — the
+    chart shows <b>par</b>, the fewest moves a perfect surgeon needs.</p>
+    <div class="opchips" aria-label="The four operations">
+      <span><b>Transplant</b> · change a letter</span>
+      <span><b>Graft</b> · insert a letter</span>
+      <span><b>Excise</b> · remove a letter</span>
+      <span><b>Rotate</b> · swap neighbours</span>
+    </div>
+    <div class="demo" aria-hidden="true">
+      <div class="demo-tiles" id="demo-tiles"></div>
+      <div class="demo-cap" id="demo-cap"></div>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="mode" data-start="intern"><b>Intern</b><span>3–4 letters · par 3–4 · untimed</span></button>
+      <button class="mode" data-start="surgeon"><b>Surgeon</b><span>4–5 letters · par 4–6 · 2:00</span></button>
+      <button class="mode" data-start="chief"><b>Chief</b><span>5–7 letters · par 5–8 · 1:30 · pricey hints</span></button>
+      <button class="mode" data-start="shift"><b>Night Shift</b><span>3 minutes · save as many as you can · 3 strikes</span></button>
+    </div>
+    <details>
+      <summary>How to operate (rules &amp; controls)</summary>
+      <p><b>The four operations</b> — each costs one move, and the result must be a real word (3–8 letters):</p>
+      <ul>
+        <li><b>Transplant</b> — change one letter. Click a tile, then click a letter (or type it).</li>
+        <li><b>Graft</b> — insert a letter. Click a gap between tiles (or an end), then click a letter. <kbd>Shift</kbd>+letter grafts before the selected tile.</li>
+        <li><b>Excise</b> — remove one letter. Select a tile, press <kbd>⌫</kbd> or the Excise button.</li>
+        <li><b>Rotate</b> — swap a tile with its right neighbour. <kbd>Space</kbd> or the Rotate button. (FORM → FROM in one cut!)</li>
+      </ul>
+      <p><b>Scoring:</b> 1000 base · −60 per move over par · +5 per second left (timed modes) ·
+      elegance bonuses for long or rare intermediate words · hints cost 75 (Chief: 150).
+      A flawless run — par, no hints — always earns an <b>S</b>.
+      Tiles glowing green already match the target in that position, and the dashed
+      target tiles fill in as you lock letters into place. The faint <b>+</b> slots
+      between tiles are graft points.</p>
+      <p class="small muted">Runs fully offline. Dictionary: 148,663 words embedded in this game.</p>
+    </details>
+  </section>
+
+  <!-- ======= GAME SCREEN ======= -->
+  <section id="screen-game" class="card hidden">
+    <div class="chart">
+      <div class="stat"><div class="k">Moves / Par</div><div class="v" id="st-moves">0 / 0</div></div>
+      <div class="stat"><div class="k">Timer</div><div class="v" id="st-timer">—</div></div>
+      <div class="stat"><div class="k">Score</div><div class="v" id="st-score">0</div></div>
+      <div class="stat hidden" id="st-shift-wrap"><div class="k">Strikes</div><div class="v strikes" id="st-strikes">✚✚✚</div></div>
+      <div class="stat hidden" id="st-streak-wrap"><div class="k">Streak</div><div class="v" id="st-streak">×1.0</div></div>
+    </div>
+
+    <div class="words">
+      <div><div class="wlabel">Patient (start)</div><div class="tiles target-tiles" id="start-tiles"></div></div>
+      <div class="arrow">➜</div>
+      <div><div class="wlabel">Target</div><div class="tiles target-tiles" id="target-tiles"></div></div>
+    </div>
+
+    <div class="wlabel" style="margin-top:8px">Current word — click a tile or a gap, then operate</div>
+    <div class="tiles" id="tiles"></div>
+    <div class="msg" id="msg">Select a tile to begin the operation.</div>
+
+    <div class="ops">
+      <button id="op-excise"><b>Excise</b> <span class="muted small">remove tile</span></button>
+      <button id="op-rotate"><b>Rotate</b> <span class="muted small">swap right</span></button>
+      <button id="op-undo"><b>Undo</b></button>
+      <button id="op-hint"><b>Hint</b> <span class="muted small" id="hint-cost">−75</span></button>
+      <button id="op-giveup"><b>Flatline</b> <span class="muted small">give up</span></button>
+    </div>
+    <div class="letters" id="letters"></div>
+
+    <div class="row" style="margin-top:14px">
+      <button id="btn-quit">Leave theatre</button>
+      <span class="spacer"></span>
+      <button id="btn-sound">Sound on</button>
+    </div>
+    <h2 style="margin-top:16px;font-size:16px">Operation log</h2>
+    <div class="log" id="log"></div>
+  </section>
+
+  <!-- ======= RESULT SCREEN ======= -->
+  <section id="screen-result" class="card hidden">
+    <div class="grade" id="res-grade">S</div>
+    <h2 style="text-align:center" id="res-title">Patient saved</h2>
+    <div class="chain" id="res-chain"></div>
+    <table class="score" id="res-table"></table>
+    <p class="small muted" style="text-align:center" id="res-note"></p>
+    <div class="row" style="justify-content:center;margin-top:10px">
+      <button class="primary" id="res-next">Next patient</button>
+      <button id="res-menu">Back to lobby</button>
+    </div>
+  </section>
+
+  <p class="small muted" style="text-align:center;margin-top:18px">
+    SCALPEL · a word-surgery game · works offline · dictionary embedded ·
+    built for make.fun's “Build a Word Game People Want to Play” bounty
+  </p>
+</div>
+
+<script type="module">
+import { WORD_SET, COMMON_SET, MIN_LEN, MAX_LEN, makeRng, rngInt, rngPick, applyOp, deriveOp, isWord, validateMove, neighbors, describeOp, bfsPath, parOf, bfsDepths, DIFFICULTIES, generatePuzzle, scorePuzzle, streakMultiplier, botMove, botPlayPuzzle } from './game.mjs';
+(function(){
+'use strict';
+const $ = id => document.getElementById(id);
+const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
+
+// ---------- sound (tiny WebAudio blips) ----------
+let audioCtx = null, soundOn = true;
+function beep(freq, dur=0.09, type='sine', when=0){
+  if(!soundOn) return;
+  try{
+    audioCtx = audioCtx || new (window.AudioContext||window.webkitAudioContext)();
+    const t = audioCtx.currentTime + when;
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t+dur);
+    o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t+dur);
+  }catch(e){}
+}
+const sfx = {
+  good(matches){ beep(440 + matches*60, .09); beep(660 + matches*60, .12, 'sine', .06); },
+  bad(){ beep(140, .18, 'sawtooth'); },
+  win(){ [523,659,784,1047].forEach((f,i)=>beep(f,.16,'triangle',i*.09)); },
+  lose(){ [392,330,262].forEach((f,i)=>beep(f,.2,'triangle',i*.12)); },
+  tick(){ beep(880,.05,'square'); },
+};
+
+// ---------- state ----------
+const S = {
+  mode: 'surgeon',        // intern | surgeon | chief | shift
+  puzzle: null, current: '', history: [], sel: 0, gapSel: null,
+  hintsUsed: 0, over: false, timerId: null, endsAt: 0, secondsLeft: 0,
+  // night shift
+  shiftEndsAt: 0, shiftScore: 0, streak: 0, bestStreak: 0, strikes: 0, saved: 0, shiftLevel: 0,
+};
+const rng = makeRng((Date.now() ^ (Math.random()*0xffffffff)) >>> 0);
+
+function fmtTime(s){ s=Math.max(0,Math.ceil(s)); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+function matchedPositions(word, target){
+  const out = new Set();
+  for(let i=0;i<Math.min(word.length,target.length);i++) if(word[i]===target[i]) out.add(i);
+  return out;
+}
+
+// ---------- rendering ----------
+function renderTilesInto(el, word, target, clickable){
+  el.innerHTML = '';
+  const match = matchedPositions(word, target);
+  [...word].forEach((ch,i)=>{
+    const t = document.createElement('div');
+    t.className = 'tile' + (match.has(i) ? ' match' : '');
+    t.textContent = ch;
+    if(clickable) t.addEventListener('click', ()=>{ S.sel=i; S.gapSel=null; render(); });
+    el.appendChild(t);
+  });
+}
+function renderTargetTiles(){
+  const el = $('target-tiles'); el.innerHTML = '';
+  const target = S.puzzle.target;
+  [...target].forEach((ch,i)=>{
+    const t = document.createElement('div');
+    t.className = 'tile' + (S.current[i] === ch ? ' hit' : '');
+    t.textContent = ch;
+    el.appendChild(t);
+  });
+}
+function render(){
+  if(!S.puzzle) return;
+  const { start, target, par } = S.puzzle;
+  renderTilesInto($('start-tiles'), start, target, false);
+  renderTargetTiles();
+  // current word with gaps
+  const el = $('tiles'); el.innerHTML = '';
+  const match = matchedPositions(S.current, target);
+  const mkGap = (idx)=>{
+    const g = document.createElement('div');
+    g.className = 'gap' + (S.gapSel===idx ? ' sel' : '');
+    g.title = 'Graft here';
+    g.addEventListener('click', ()=>{ S.gapSel=idx; setMsg('Graft point set — now pick a letter to insert.','info'); render(); });
+    return g;
+  };
+  el.appendChild(mkGap(0));
+  [...S.current].forEach((ch,i)=>{
+    const t = document.createElement('div');
+    t.className = 'tile' + (match.has(i)?' match':'') + (S.gapSel===null && S.sel===i ? ' sel':'');
+    t.textContent = ch;
+    t.addEventListener('click', ()=>{ S.sel=i; S.gapSel=null; render(); });
+    el.appendChild(t);
+    el.appendChild(mkGap(i+1));
+  });
+  $('st-moves').textContent = (S.history.length-1) + ' / ' + par;
+  $('hint-cost').textContent = '−' + (DIFFICULTIES[S.puzzle.difficulty]?.hintCost ?? 75);
+  updateScorePreview();
+}
+function setMsg(text, kind=''){ const m=$('msg'); m.textContent=text; m.className='msg '+kind; }
+function logLine(text, cls=''){
+  const d = document.createElement('div'); if(cls) d.className=cls; d.textContent=text;
+  $('log').appendChild(d); $('log').scrollTop = $('log').scrollHeight;
+}
+function liveScore(){
+  const moves = S.history.length-1;
+  return scorePuzzle({ solved:true, moves: Math.max(moves, S.puzzle.par), par:S.puzzle.par,
+    secondsLeft: S.secondsLeft, intermediates: S.history.slice(1), hintsUsed:S.hintsUsed,
+    difficulty: S.puzzle.difficulty }).total;
+}
+function updateScorePreview(){
+  if(S.mode==='shift'){ $('st-score').textContent = S.shiftScore; }
+  else { $('st-score').textContent = S.over ? $('st-score').textContent : liveScore(); }
+}
+
+// ---------- game flow ----------
+function show(screen){
+  for(const id of ['screen-start','screen-game','screen-result']) $(id).classList.toggle('hidden', id!==screen);
+}
+function startPuzzle(difficultyKey, seconds){
+  S.puzzle = generatePuzzle(rng, difficultyKey);
+  S.current = S.puzzle.start;
+  S.history = [S.puzzle.start];
+  S.sel = 0; S.gapSel = null; S.hintsUsed = 0; S.over = false;
+  $('log').innerHTML = '';
+  logLine(`Patient admitted: ${S.puzzle.start.toUpperCase()} → ${S.puzzle.target.toUpperCase()} · par ${S.puzzle.par}`);
+  const diff = DIFFICULTIES[difficultyKey];
+  const secs = seconds !== undefined ? seconds : diff.seconds;
+  S.secondsLeft = secs;
+  S.endsAt = secs > 0 ? performance.now() + secs*1000 : 0;
+  $('st-timer').textContent = secs > 0 ? fmtTime(secs) : '—';
+  setMsg('Select a tile to begin the operation.');
+  render();
+}
+function renderStrikes(){
+  const el = $('st-strikes'); el.innerHTML = '';
+  for(let i=0;i<3;i++){
+    const s = document.createElement('span');
+    if(i < 3 - S.strikes){ s.textContent = '✚'; }
+    else { s.textContent = '✚'; s.className = 'lost'; }
+    el.appendChild(s);
+  }
+}
+function startMode(mode){
+  S.mode = mode;
+  stopTimer();
+  const shift = mode === 'shift';
+  $('st-shift-wrap').classList.toggle('hidden', !shift);
+  $('st-streak-wrap').classList.toggle('hidden', !shift);
+  show('screen-game');
+  if(shift){
+    S.shiftScore = 0; S.streak = 0; S.bestStreak = 0; S.strikes = 0; S.saved = 0; S.shiftLevel = 0;
+    S.shiftEndsAt = performance.now() + 180000;
+    renderStrikes();
+    $('st-streak').textContent = '×1.0';
+    nextShiftPuzzle();
+  } else {
+    startPuzzle(mode);
+  }
+  startTimer();
+}
+function shiftDifficulty(){
+  // ramp: first two patients gentle, then surgeon, then chief-lite
+  return S.shiftLevel < 2 ? 'intern' : S.shiftLevel < 5 ? 'surgeon' : 'chief';
+}
+function nextShiftPuzzle(){
+  startPuzzle(shiftDifficulty(), 45);
+  logLine(`Night Shift — patient ${S.shiftLevel+1}. 45 seconds on the clock.`);
+}
+function stopTimer(){ if(S.timerId){ clearInterval(S.timerId); S.timerId=null; } }
+function startTimer(){
+  stopTimer();
+  S.timerId = setInterval(tick, 200);
+}
+function tick(){
+  const now = performance.now();
+  const timerEl = $('st-timer');
+  const setUrgency = (secs)=>{
+    timerEl.classList.toggle('urgent', secs <= 15 && secs > 5);
+    timerEl.classList.toggle('critical', secs <= 5 && secs > 0);
+  };
+  if(S.mode === 'shift'){
+    const shiftLeft = (S.shiftEndsAt - now)/1000;
+    if(shiftLeft <= 0){ endShift('Shift over — dawn breaks.'); return; }
+    if(!S.over){
+      S.secondsLeft = Math.max(0, (S.endsAt - now)/1000);
+      timerEl.textContent = fmtTime(S.secondsLeft) + ' · shift ' + fmtTime(shiftLeft);
+      setUrgency(S.secondsLeft);
+      $('ekg').classList.toggle('fast', S.secondsLeft <= 10);
+      if(S.secondsLeft <= 5.2 && S.secondsLeft > 0 && Math.abs(S.secondsLeft - Math.round(S.secondsLeft)) < .11) sfx.tick();
+      if(S.secondsLeft <= 0) failPuzzle('Time of death: the 45 seconds ran out.');
+    } else {
+      timerEl.textContent = 'shift ' + fmtTime(shiftLeft);
+      setUrgency(shiftLeft);
+    }
+  } else if(S.endsAt && !S.over){
+    S.secondsLeft = Math.max(0, (S.endsAt - now)/1000);
+    timerEl.textContent = fmtTime(S.secondsLeft);
+    setUrgency(S.secondsLeft);
+    $('ekg').classList.toggle('fast', S.secondsLeft <= 15);
+    if(S.secondsLeft <= 0) failPuzzle('Time of death: the clock ran out.');
+  }
+  updateScorePreview();
+}
+function attempt(op){
+  if(S.over || !S.puzzle) return;
+  const candidate = applyOp(S.current, op);
+  if(candidate === null){ reject('That operation is not possible here.'); return; }
+  const v = validateMove(S.current, candidate);
+  if(!v.ok){
+    if(v.reason === 'not-a-word') reject(`Rejected: “${candidate.toUpperCase()}” is not a word. The patient is stable — try another cut.`);
+    else reject('Rejected: one operation at a time, surgeon.');
+    return;
+  }
+  const from = S.current;
+  const looped = S.history.includes(candidate);
+  S.current = candidate;
+  S.history.push(candidate);
+  S.sel = Math.min(op.index, candidate.length-1); S.gapSel = null;
+  const dist = parOf(candidate, S.puzzle.target);
+  logLine(describeOp(v.op, from, candidate) + (dist===0 ? ' — target reached!' : ` · ${dist} move${dist===1?'':'s'} from target at best`) + (looped ? ' · loop — you have operated here before' : ''), looped ? 'detour' : '');
+  render();
+  const tiles = $('tiles').querySelectorAll('.tile');
+  const t = tiles[Math.min(op.index, tiles.length-1)]; if(t) t.classList.add('pop');
+  if(candidate === S.puzzle.target){ winPuzzle(); return; }
+  const m = matchedPositions(candidate, S.puzzle.target).size;
+  sfx.good(m);
+  setMsg(looped ? 'Careful — that word is already in your history. Undo or cut elsewhere.'
+    : m > 0 ? `${m} letter${m===1?'':'s'} already in place. Keep operating.` : 'Stable. Keep operating.', looped ? 'info' : 'good');
+}
+function reject(text){
+  sfx.bad(); setMsg(text, 'bad');
+  const el = $('tiles'); el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake');
+}
+function winPuzzle(){
+  S.over = true; sfx.win();
+  const moves = S.history.length - 1;
+  const intermediates = S.history.slice(1, -1);
+  const sc = scorePuzzle({ solved:true, moves, par:S.puzzle.par, secondsLeft:S.secondsLeft,
+    intermediates, hintsUsed:S.hintsUsed, difficulty:S.puzzle.difficulty });
+  if(S.mode === 'shift'){
+    const mult = streakMultiplier(S.streak);
+    const gained = Math.round(sc.total * mult);
+    S.shiftScore += gained; S.saved++; S.streak++; S.bestStreak = Math.max(S.bestStreak, S.streak); S.shiftLevel++;
+    $('st-streak').textContent = '×' + streakMultiplier(S.streak).toFixed(1);
+    $('st-score').textContent = S.shiftScore;
+    logLine(`Saved in ${moves} moves (par ${S.puzzle.par}) · +${gained} (×${mult.toFixed(1)} streak)`);
+    setMsg(`Patient saved! +${gained}. Next patient incoming…`, 'good');
+    setTimeout(()=>{ if(S.mode==='shift' && performance.now() < S.shiftEndsAt) nextShiftPuzzle(); }, 1400);
+    return;
+  }
+  showResult(true, sc, moves);
+}
+function failPuzzle(reason){
+  if(S.over) return;
+  S.over = true; sfx.lose();
+  const solution = bfsPath(S.puzzle.start, S.puzzle.target);
+  logLine(reason + (solution ? ` A perfect run: ${solution.join(' → ').toUpperCase()}` : ''));
+  if(S.mode === 'shift'){
+    S.strikes++; S.streak = 0;
+    renderStrikes();
+    $('st-streak').textContent = '×1.0';
+    setMsg(`Flatline. Strike ${S.strikes} of 3. Next patient…`, 'bad');
+    if(S.strikes >= 3){ setTimeout(()=>endShift('Three flatlines — the Chief sends you home.'), 1200); return; }
+    setTimeout(()=>{ if(S.mode==='shift' && performance.now() < S.shiftEndsAt) nextShiftPuzzle(); }, 1600);
+    return;
+  }
+  showResult(false, scorePuzzle({ solved:false }), S.history.length-1, reason);
+}
+function popGrade(){
+  const g = $('res-grade');
+  g.classList.remove('pop-in'); void g.offsetWidth; g.classList.add('pop-in');
+}
+function renderChain(chain, highlightFinal){
+  const el = $('res-chain'); el.innerHTML = '';
+  chain.forEach((w,i)=>{
+    if(i > 0){ const a=document.createElement('span'); a.className='arr'; a.textContent='→'; el.appendChild(a); }
+    const s=document.createElement('span'); s.textContent=w;
+    if(highlightFinal && i === chain.length-1) s.className='final';
+    el.appendChild(s);
+  });
+}
+function showResult(won, sc, moves, reason=''){
+  stopTimer();
+  show('screen-result');
+  $('res-grade').textContent = won ? sc.grade : '✚';
+  popGrade();
+  $('res-title').textContent = won
+    ? (moves === S.puzzle.par && S.hintsUsed === 0 ? 'Flawless surgery!'
+      : moves === S.puzzle.par ? 'Par-perfect — with a whisper'
+      : 'Patient saved')
+    : 'Patient lost';
+  const chain = won ? S.history : (bfsPath(S.puzzle.start, S.puzzle.target) || S.history);
+  renderChain(chain, won);
+  const p = sc.parts || {base:0,efficiency:0,time:0,elegance:0,hints:0};
+  $('res-table').innerHTML = won ? `
+    <tr><td>Base</td><td>${p.base}</td></tr>
+    <tr><td>Efficiency (${moves} moves vs par ${S.puzzle.par})</td><td>${p.efficiency}</td></tr>
+    <tr><td>Time bonus</td><td>+${p.time}</td></tr>
+    <tr><td>Elegance (long / rare words)</td><td>+${p.elegance}</td></tr>
+    <tr><td>Hints (${S.hintsUsed})</td><td>${p.hints}</td></tr>
+    <tr><td><b>Total</b></td><td><b>${sc.total}</b></td></tr>`
+    : `<tr><td>Total</td><td>0</td></tr>`;
+  $('res-note').textContent = won
+    ? (S.hintsUsed ? 'Try the next one without the Chief whispering.' : 'No hints needed. The Chief is impressed.')
+    : (reason + ' The chain above is one perfect run — study it, then scrub in again.');
+}
+function endShift(title){
+  stopTimer(); S.over = true;
+  show('screen-result');
+  $('res-grade').textContent = S.saved >= 8 ? 'S' : S.saved >= 5 ? 'A' : S.saved >= 3 ? 'B' : 'C';
+  popGrade();
+  $('res-title').textContent = title;
+  $('res-chain').innerHTML = '';
+  $('res-table').innerHTML = `
+    <tr><td>Patients saved</td><td>${S.saved}</td></tr>
+    <tr><td>Best streak</td><td>${S.bestStreak}</td></tr>
+    <tr><td>Strikes</td><td>${S.strikes} / 3</td></tr>
+    <tr><td><b>Shift score</b></td><td><b>${S.shiftScore}</b></td></tr>`;
+  $('res-note').textContent = 'Same time tomorrow night, surgeon?';
+}
+
+// ---------- controls ----------
+const lettersEl = $('letters');
+for(const row of ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']){
+  const r = document.createElement('div'); r.className = 'lrow';
+  for(const c of row){
+    const b = document.createElement('button'); b.textContent = c;
+    b.addEventListener('click', ()=>{
+      if(S.gapSel !== null) attempt({ type:'graft', index:S.gapSel, letter:c });
+      else attempt({ type:'transplant', index:S.sel, letter:c });
+    });
+    r.appendChild(b);
+  }
+  lettersEl.appendChild(r);
+}
+$('op-excise').addEventListener('click', ()=>attempt({ type:'excise', index:S.sel }));
+$('op-rotate').addEventListener('click', ()=>{
+  const i = S.sel >= S.current.length-1 ? S.current.length-2 : S.sel;
+  attempt({ type:'rotate', index:i });
+});
+$('op-undo').addEventListener('click', ()=>{
+  if(S.over || S.history.length <= 1) return;
+  S.history.pop(); S.current = S.history[S.history.length-1];
+  S.sel = Math.min(S.sel, S.current.length-1); S.gapSel = null;
+  logLine(`Undo — back to ${S.current.toUpperCase()}.`);
+  setMsg('Operation reversed. The patient forgives you.', 'info');
+  render();
+});
+$('op-hint').addEventListener('click', ()=>{
+  if(S.over || !S.puzzle) return;
+  const path = bfsPath(S.current, S.puzzle.target);
+  if(!path || path.length < 2){ setMsg('No hint available from here — undo a move or two.', 'info'); return; }
+  S.hintsUsed++;
+  const next = path[1];
+  const op = deriveOp(S.current, next);
+  logLine(`Hint: the Chief suggests ${describeOp(op, S.current, next)}`, 'detour');
+  // Point at the exact spot: select the tile (or graft gap) the hint operates on.
+  if(op.type === 'graft'){ S.gapSel = op.index; }
+  else { S.sel = op.index; S.gapSel = null; }
+  render();
+  const flashEl = op.type === 'graft'
+    ? $('tiles').querySelectorAll('.gap')[op.index]
+    : $('tiles').querySelectorAll('.tile')[op.index];
+  if(flashEl) flashEl.classList.add('pop');
+  setMsg(`The Chief whispers: “${next.toUpperCase()}” is on a shortest path — the highlighted spot is where to cut.`, 'info');
+  beep(990, .08);
+  updateScorePreview();
+});
+$('op-giveup').addEventListener('click', ()=>failPuzzle('You called it. The patient flatlines.'));
+$('btn-quit').addEventListener('click', ()=>{ stopTimer(); show('screen-start'); });
+$('btn-sound').addEventListener('click', (e)=>{ soundOn = !soundOn; e.target.textContent = soundOn ? 'Sound on' : '🔇 Sound off'; });
+document.querySelectorAll('[data-start]').forEach(b=>b.addEventListener('click', ()=>startMode(b.dataset.start)));
+$('res-next').addEventListener('click', ()=>startMode(S.mode));
+$('res-menu').addEventListener('click', ()=>{ stopTimer(); show('screen-start'); });
+
+document.addEventListener('keydown', (e)=>{
+  if($('screen-game').classList.contains('hidden') || S.over) return;
+  if(e.key === 'ArrowLeft'){ S.sel = Math.max(0, S.sel-1); S.gapSel=null; render(); }
+  else if(e.key === 'ArrowRight'){ S.sel = Math.min(S.current.length-1, S.sel+1); S.gapSel=null; render(); }
+  else if(e.key === 'Backspace' || e.key === 'Delete'){ e.preventDefault(); attempt({ type:'excise', index:S.sel }); }
+  else if(e.key === ' '){ e.preventDefault(); $('op-rotate').click(); }
+  else if(/^[a-zA-Z]$/.test(e.key)){
+    const c = e.key.toLowerCase();
+    if(e.shiftKey) attempt({ type:'graft', index:S.sel, letter:c });
+    else if(S.gapSel !== null) attempt({ type:'graft', index:S.gapSel, letter:c });
+    else attempt({ type:'transplant', index:S.sel, letter:c });
+  }
+});
+
+// ---------- start-screen demo: watch two operations happen ----------
+const DEMO = [
+  { word:'cat',  cap:'Patient: <b>CAT</b> → target <b>DOG</b> · par 3' },
+  { word:'cot',  cap:'<b>Transplant</b> A→O · still a real word' },
+  { word:'cog',  cap:'<b>Transplant</b> T→G · one cut left' },
+  { word:'dog',  cap:'<b>Transplant</b> C→D · saved in par!' },
+  { word:'form', cap:'New patient: <b>FORM</b> → <b>FROM</b>' },
+  { word:'from', cap:'<b>Rotate</b> O↔R · one cut — no ladder does that' },
+  { word:'cats', cap:'<b>Graft</b> S · grow the word when stuck' },
+  { word:'cat',  cap:'<b>Excise</b> S · shrink back out of a dead end' },
+];
+let demoIdx = 0;
+function demoStep(){
+  if($('screen-start').classList.contains('hidden')) return;
+  const frame = DEMO[demoIdx % DEMO.length];
+  const prev = DEMO[(demoIdx + DEMO.length - 1) % DEMO.length];
+  const op = demoIdx === 0 ? null : deriveOp(prev.word, frame.word);
+  const el = $('demo-tiles'); el.innerHTML = '';
+  [...frame.word].forEach((ch,i)=>{
+    const t = document.createElement('div');
+    t.className = 'tile' + (op && i === op.index ? ' changed pop' : '');
+    t.textContent = ch;
+    el.appendChild(t);
+  });
+  $('demo-cap').innerHTML = frame.cap;
+  demoIdx++;
+}
+demoStep();
+setInterval(demoStep, 1500);
+})();
+</script>
+</body>
+</html>
