@@ -5,6 +5,8 @@ import {
   makeRng, applyOp, deriveOp, validateMove, neighbors, isWord,
   bfsPath, parOf, generatePuzzle, scorePuzzle, streakMultiplier,
   botPlayPuzzle, DIFFICULTIES, COMMON_SET, isEndpointOk, NAME_LIKE_ENDPOINTS,
+  dailyNumber, dailySeed, dailyPuzzle, viableLetters, moveMark, buildShareText,
+  assistTier, meterLabel,
 } from './game/game.mjs';
 
 test('applyOp performs each surgical operation', () => {
@@ -89,10 +91,13 @@ test('scoring rewards par play, punishes detours and hints, caps elegance', () =
   assert.equal(perfect.total, 1000);
   assert.equal(perfect.grade, 'S'); // flawless (par, no hints) always earns S
   const hintedPerfect = scorePuzzle({ solved: true, moves: 4, par: 4, hintsUsed: 1, difficulty: 'intern' });
-  assert.equal(hintedPerfect.total, 925);
-  assert.equal(hintedPerfect.grade, 'A'); // a hint forfeits the flawless S
+  assert.equal(hintedPerfect.total, 1000); // hints cost no points…
+  assert.equal(hintedPerfect.grade, 'A'); // …but cap the grade below S
   const sloppy = scorePuzzle({ solved: true, moves: 9, par: 4, hintsUsed: 2, difficulty: 'intern' });
-  assert.equal(sloppy.total, 1000 - 300 - 150);
+  assert.equal(sloppy.total, 1000 - 300);
+  const hintedRich = scorePuzzle({ solved: true, moves: 4, par: 4, secondsLeft: 80, hintsUsed: 1, difficulty: 'surgeon' });
+  assert.ok(hintedRich.total >= 1100);
+  assert.equal(hintedRich.grade, 'A'); // even a rich hinted run cannot take S
   const fancy = scorePuzzle({ solved: true, moves: 5, par: 5, intermediates: ['surgery', 'zyzzyva', 'longword'], difficulty: 'intern' });
   assert.ok(fancy.parts.elegance <= 200);
   const failed = scorePuzzle({ solved: false, moves: 3, par: 4 });
@@ -145,6 +150,55 @@ test('bot solves generated puzzles and is deterministic per seed', () => {
   assert.equal(a.solved, true);
   assert.ok(a.moves.length >= a.par);
   for (const m of a.moves) assert.ok(validateMove(m.from, m.to).ok);
+});
+
+test('v2 daily puzzle is date-seeded, stable and solvable at par', () => {
+  assert.equal(dailyNumber('2026-01-01'), 1);
+  assert.equal(dailyNumber('2026-12-05'), 339);
+  assert.equal(dailySeed('2026-12-05'), dailySeed('2026-12-05'));
+  assert.notEqual(dailySeed('2026-12-05'), dailySeed('2026-12-06'));
+  const a = dailyPuzzle('2026-12-05'), b = dailyPuzzle('2026-12-05');
+  assert.deepEqual(a, b); // same day, same patient for everyone
+  assert.equal(a.dailyNumber, 339);
+  assert.equal(a.path.length - 1, a.par);
+  for (let j = 1; j < a.path.length; j++) assert.ok(validateMove(a.path[j - 1], a.path[j]).ok);
+});
+
+test('v2 viableLetters lists exactly the legal cuts at the focus', () => {
+  const mid = viableLetters('cat', { index: 1 }); // c?t: cot, cut, cat(no-op excluded)
+  assert.ok(mid.includes('o') && mid.includes('u'));
+  assert.ok(!mid.includes('a')); // no-op transplant is not a move
+  for (const c of mid) assert.ok(isWord('c' + c + 't'));
+  const grafts = viableLetters('cat', { gap: 3 }); // cat?: cats
+  assert.ok(grafts.includes('s'));
+  for (const c of grafts) assert.ok(isWord('cat' + c));
+  assert.deepEqual(viableLetters('cat', { index: 1 }), mid); // deterministic
+});
+
+test('v2 moveMark and share text encode the run', () => {
+  assert.equal(moveMark(3, 2), 'perfect');
+  assert.equal(moveMark(3, 3), 'stable');
+  assert.equal(moveMark(3, 4), 'detour');
+  assert.equal(moveMark(1, 0), 'saved');
+  const s = buildShareText({ start: 'cat', target: 'dog', moves: 3, par: 3, grade: 'S',
+    marks: ['perfect', 'perfect', 'saved'], daily: 339 });
+  assert.equal(s, '🩺 SCALPEL Daily #339 — CAT→DOG in 3 (par 3) 🟩🟩🟩 · S');
+  const s2 = buildShareText({ start: 'form', target: 'from', moves: 2, par: 1, grade: 'A',
+    marks: ['detour', 'saved'], eleganceWords: 1, firstPatient: true });
+  assert.ok(s2.includes('Patient #1') && s2.includes('🟥🟩') && s2.includes('elegance ×1'));
+});
+
+test('v2 assistance tiers and banded meter protect mastery', () => {
+  assert.deepEqual(assistTier('intern'), { underlines: true, exactMeter: true });
+  assert.deepEqual(assistTier('surgeon'), { underlines: false, exactMeter: true });
+  assert.deepEqual(assistTier('chief'), { underlines: false, exactMeter: false });
+  assert.equal(meterLabel(3, true), '3 OPS TO SAVED');
+  assert.equal(meterLabel(1, false), 'ONE CUT FROM SAVED!');
+  assert.equal(meterLabel(3, false), 'WARM — KEEP CUTTING');
+  assert.equal(meterLabel(6, false), 'COLD — KEEP CUTTING');
+  const s = buildShareText({ start: 'cat', target: 'dog', moves: 3, par: 3, grade: 'S',
+    marks: ['perfect', 'perfect', 'saved'], daily: 340, streak: 4 });
+  assert.ok(s.endsWith('· S · 🔥4'));
 });
 
 test('bot recovers from detours on hard puzzles', () => {
