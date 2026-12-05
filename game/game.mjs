@@ -291,18 +291,89 @@ export function scorePuzzle({ solved, moves, par, secondsLeft = 0, intermediates
     if (!COMMON_SET.has(w)) elegance += 25;
   }
   elegance = Math.min(200, elegance);
-  const hints = -diff.hintCost * hintsUsed;
+  // Hints never cost points — help should not feel like a fine. Instead any
+  // hint caps the grade at A: the S stays reserved for unaided surgery.
+  const hints = 0;
   const total = Math.max(100, base + efficiency + time + elegance + hints);
   // A flawless run (par, no hints) always earns an S: untimed Intern has no
   // time bonus, so the raw threshold alone would cap perfection at an A.
   const flawless = moves <= par && hintsUsed === 0;
-  const grade = (total >= 1100 || flawless) ? 'S' : total >= 900 ? 'A' : total >= 700 ? 'B' : total >= 450 ? 'C' : 'D';
+  let grade = (total >= 1100 || flawless) ? 'S' : total >= 900 ? 'A' : total >= 700 ? 'B' : total >= 450 ? 'C' : 'D';
+  if (hintsUsed > 0 && grade === 'S') grade = 'A';
   return { total, grade, parts: { base, efficiency, time, elegance, hints } };
 }
 
 // Night Shift: score multiplier grows with consecutive solves.
 export function streakMultiplier(streak) {
   return 1 + 0.5 * Math.min(Math.max(streak, 0), 4);
+}
+
+// ---- v2: daily puzzle, share card, move feedback ------------------------------
+// Daily number: whole days since 2026-01-01 (UTC), 1-based. Pure: callers pass
+// a YYYY-MM-DD date string so tests and the grader stay deterministic.
+export function dailyNumber(dateStr) {
+  const ms = Date.parse(dateStr + 'T00:00:00Z') - Date.parse('2026-01-01T00:00:00Z');
+  return Math.floor(ms / 86400000) + 1;
+}
+// Stable seed for a date string (FNV-1a), so everyone gets the same daily.
+export function dailySeed(dateStr) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < dateStr.length; i++) { h ^= dateStr.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return h >>> 0;
+}
+export function dailyPuzzle(dateStr) {
+  const rng = makeRng(dailySeed(dateStr));
+  const p = generatePuzzle(rng, 'surgeon');
+  return { ...p, dailyNumber: dailyNumber(dateStr), date: dateStr };
+}
+
+// Letters that produce a real word from `word` at the current focus:
+// transplant letters for a selected tile, graft letters for a selected gap.
+// Tells the player "these cuts are legal" without saying which is best.
+export function viableLetters(word, focus) {
+  const out = [];
+  for (const c of LETTERS) {
+    const w = focus.gap !== null && focus.gap !== undefined
+      ? applyOp(word, { type: 'graft', index: focus.gap, letter: c })
+      : applyOp(word, { type: 'transplant', index: focus.index, letter: c });
+    if (w && WORD_SET.has(w)) out.push(c);
+  }
+  return out;
+}
+
+// How a move changed the BFS distance to target: the game's core feedback.
+export function moveMark(distBefore, distAfter) {
+  if (distAfter === 0) return 'saved';
+  if (distAfter < distBefore) return 'perfect';
+  if (distAfter === distBefore) return 'stable';
+  return 'detour';
+}
+const MARK_SQUARE = { perfect: '🟩', saved: '🟩', stable: '🟨', detour: '🟥' };
+
+// Wordle-style share line: one square per move (green = closer, yellow =
+// sideways, red = farther), then grade and elegance count.
+export function buildShareText({ start, target, moves, par, grade, marks = [], eleganceWords = 0, daily = null, firstPatient = false, streak = 0 }) {
+  const tag = daily ? `Daily #${daily}` : firstPatient ? 'Patient #1' : 'Free play';
+  const squares = marks.map(m => MARK_SQUARE[m] || '⬜').join('') || '🟩'.repeat(Math.max(1, moves));
+  const elegance = eleganceWords > 0 ? ` · 🧬 elegance ×${eleganceWords}` : '';
+  const fire = streak >= 2 ? ` · 🔥${streak}` : '';
+  return `🩺 SCALPEL ${tag} — ${start.toUpperCase()}→${target.toUpperCase()} in ${moves} (par ${par}) ${squares} · ${grade}${elegance}${fire}`;
+}
+
+// Assistance is tiered so mastery still means something: legal-letter
+// underlines teach on Intern, then come off; Chief bands the distance meter
+// (warm/cold instead of an exact BFS number). Patient #1 is Intern, so the
+// first game keeps every assist.
+export function assistTier(difficulty) {
+  if (difficulty === 'intern') return { underlines: true, exactMeter: true };
+  if (difficulty === 'chief') return { underlines: false, exactMeter: false };
+  return { underlines: false, exactMeter: true }; // surgeon + daily
+}
+export function meterLabel(dist, exact) {
+  if (dist === 0) return 'PATIENT SAVED!';
+  if (dist === 1) return 'ONE CUT FROM SAVED!';
+  if (exact) return dist + ' OPS TO SAVED';
+  return dist === 2 ? 'WARM — 2 OPS TO SAVED' : dist <= 4 ? 'WARM — KEEP CUTTING' : 'COLD — KEEP CUTTING';
 }
 
 // ---- demo bot ----------------------------------------------------------------
